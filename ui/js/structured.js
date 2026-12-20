@@ -265,11 +265,9 @@ function do_work(taskid,taskidurl) { //{{{
             } else {
               let includes = iform.match(/<\/?worklist-(relative-)?include\s+href=(("([^"]*)")|('([^']*)'))\s*\/?\s*>/ms);
               if (includes && includes.length > 0) {
-                let inc;
+                let inc = includes[4] ?? includes[6];
                 if (includes[1]) {
-                  inc = rel + includes[4];
-                } else {
-                  inc = includes[4];
+                  inc = rel + inc;
                 }
                 try {
                   let inctext = await $.ajax({
