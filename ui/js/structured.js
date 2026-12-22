@@ -303,21 +303,66 @@ function do_work(taskid,taskidurl) { //{{{
           let data;
           try { data = res.parameters; } catch (e) { data = {}; }
 
+          let finish_delete = () => {
+            $.ajax({
+              type: "DELETE",
+              url: taskidurl,
+              success: function(del){
+                uidash_close_tab('ui-tab[data-tab='+taskid+'] ui-close');
+                get_worklist();
+              },
+              error: function(a,b,c){
+                console.log("Delete failed");
+              }
+            });
+          };
+          let finish = (url,send_data) => {
+            var headers = {};
+            if (res.collect || res.always) { headers['CPEE-UPDATE'] = 'true'; }
+            $.ajax({
+              type: "PUT",
+              url: url,
+              headers: headers,
+              contentType: "application/json",
+              data: JSON.stringify(send_data),
+              success: function(something){
+                finish_delete();
+              },
+              error: function(a,b,c){
+                finish_delete();
+                // TODO
+                console.log("Put didnt work");
+              }
+            });
+          };
+
           let iframe= $('<iframe src="container.html"></iframe>')[0];
               iframe.onload = () => {
+                let win = iframe.contentWindow;
                 $(iframe.contentDocument.body).append(worklist_form);
                 $(iframe.contentDocument.body).append(iform);
 
-                iframe.contentWindow.data = data;
-                iframe.contentWindow.form = $(iframe.contentDocument.body);
+                // same api as cpee-frames (frames.js): cpee.data, cpee.callback, cpee_callback, cpee:message
+                win.cpee = { data: data, callback: res.url };
+                win.cpee_callback = (callback,json) => {
+                  if (typeof json == 'string') {
+                    try { json = JSON.parse(json); } catch (e) { }
+                  }
+                  finish(callback, { user: $("input[name=user-name]").val(), raw: [], data: json });
+                };
+                // legacy aliases, use cpee.data and document / $('body') instead
+                win.data = data;
+                win.form = $(iframe.contentDocument.body);
 
                 // investigate indirect eval and strict
-                iframe.contentWindow.eval(evaltext),
+                win.eval(evaltext);
 
-                $("#worklist-form",iframe.contentWindow.form).on('submit',function(e){
+                iframe.contentDocument.dispatchEvent(new win.Event('cpee:message', {"bubbles":true, "cancelable":false}));
+
+                $("#worklist-form",win.form).on('submit',function(e){
 
                   let scount = 0;
-                  $('select[required][form="worklist-form"]',iframe.contentWindow.form).each((_,e) => {
+                  $('select[required][form="worklist-form"]',win.form).each((_,e) => {
                     if ($(e).val() == null) { scount += 1; }
                     if (scount == 1) {
                       $(e).focus();
@@ -332,49 +377,13 @@ function do_work(taskid,taskidurl) { //{{{
                   }
                   var form_data = $(this).serializeArray();
                   var send_data = {};
-                  var headers = {};
-                  if (res.collect || res.always) { headers['CPEE-UPDATE'] = 'true'; }
                   send_data['user'] = $("input[name=user-name]").val();
                   send_data['raw'] = form_data;
                   send_data['data'] = {};
                   $.map(send_data['raw'], function(n, i){
                     send_data['data'][n['name']] = n['value'];
                   });
-                  $.ajax({
-                    type: "PUT",
-                    url: res.url,
-                    headers: headers,
-                    contentType: "application/json",
-                    data: JSON.stringify(send_data),
-                    success: function(something){
-                      $.ajax({
-                        type: "DELETE",
-                        url: taskidurl,
-                        success: function(del){
-                          uidash_close_tab('ui-tab[data-tab='+taskid+'] ui-close');
-                          get_worklist();
-                        },
-                        error: function(a,b,c){
-                          console.log("Delete failed");
-                        }
-                      });
-                    },
-                    error: function(a,b,c){
-                      $.ajax({
-                        type: "DELETE",
-                        url: taskidurl,
-                        success: function(del){
-                          uidash_close_tab('ui-tab[data-tab='+taskid+'] ui-close');
-                          get_worklist();
-                        },
-                        error: function(a,b,c){
-                          console.log("Delete failed");
-                        }
-                      });
-                      // TODO
-                      console.log("Put didnt work");
-                    }
-                  });
+                  finish(res.url, send_data);
                   e.preventDefault();
                 });
               }
